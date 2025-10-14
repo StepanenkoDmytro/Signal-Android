@@ -214,6 +214,8 @@ import org.thoughtcrime.securesms.conversation.v2.items.InteractiveConversationE
 import org.thoughtcrime.securesms.conversation.v2.keyboard.AttachmentKeyboardFragment
 import org.thoughtcrime.securesms.database.AttachmentTable
 import org.thoughtcrime.securesms.database.DraftTable
+import org.thoughtcrime.securesms.database.GroupTable
+import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.database.model.IdentityRecord
 import org.thoughtcrime.securesms.database.model.InMemoryMessageRecord
 import org.thoughtcrime.securesms.database.model.Mention
@@ -2188,6 +2190,14 @@ class ConversationFragment :
       )
     }
 
+    // Add our custom button for showing chat users
+    items.add(
+      ActionItem(R.drawable.symbol_person_24, getResources().getString(R.string.conversation_selection__menu_show_chat_users)) {
+        handleShowChatUsersForSelectedMessages(selectedParts)
+        actionMode?.finish()
+      }
+    )
+
     if (menuState.shouldShowDetailsAction()) {
       items.add(
         ActionItem(R.drawable.symbol_info_24, getResources().getString(R.string.conversation_selection__menu_message_details)) {
@@ -2500,6 +2510,84 @@ class ConversationFragment :
     parts.forEach { adapter.toggleSelection(it) }
     binding.conversationItemRecycler.invalidateItemDecorations()
     actionMode = (requireActivity() as AppCompatActivity).startSupportActionMode(actionModeCallback)
+  }
+
+  private fun handleShowChatUsers(conversationMessage: ConversationMessage) {
+    val recipient = viewModel.recipientSnapshot ?: return
+    
+    if (!recipient.isGroup) {
+      // For individual chats, show the other participant
+      val otherParticipant = if (recipient.isSelf) null else recipient
+      if (otherParticipant != null) {
+        showChatUsersPopup(listOf(otherParticipant))
+      }
+      return
+    }
+    
+    // For group chats, get all participants except authors of selected messages
+    lifecycleScope.launch(Dispatchers.IO) {
+      try {
+        val groupId = recipient.groupId
+        if (groupId.isPresent) {
+          val groupMembers = SignalDatabase.groups.getGroupMembers(groupId.get(), GroupTable.MemberSet.FULL_MEMBERS_EXCLUDING_SELF)
+          val selectedMessageAuthors = setOf(conversationMessage.messageRecord.fromRecipient.id)
+          val otherUsers = groupMembers.filter { it.id !in selectedMessageAuthors }
+          
+          kotlinx.coroutines.withContext(Dispatchers.Main) {
+            showChatUsersPopup(otherUsers)
+          }
+        }
+      } catch (e: Exception) {
+        Log.e(TAG, "Error getting group members", e)
+      }
+    }
+  }
+
+  private fun showChatUsersPopup(users: List<Recipient>) {
+    if (users.isEmpty()) {
+      Toast.makeText(requireContext(), "No other users in this chat", Toast.LENGTH_SHORT).show()
+      return
+    }
+    
+    val userNames = users.map { it.getDisplayName(requireContext()) }
+    val message = "Other users in this chat:\n" + userNames.joinToString("\n")
+    
+    MaterialAlertDialogBuilder(requireContext())
+      .setTitle("Chat Users")
+      .setMessage(message)
+      .setPositiveButton("OK", null)
+      .show()
+  }
+
+  private fun handleShowChatUsersForSelectedMessages(selectedParts: Set<MultiselectPart>) {
+    val recipient = viewModel.recipientSnapshot ?: return
+    
+    if (!recipient.isGroup) {
+      // For individual chats, show the other participant
+      val otherParticipant = if (recipient.isSelf) null else recipient
+      if (otherParticipant != null) {
+        showChatUsersPopup(listOf(otherParticipant))
+      }
+      return
+    }
+    
+    // For group chats, get all participants except authors of selected messages
+    lifecycleScope.launch(Dispatchers.IO) {
+      try {
+        val groupId = recipient.groupId
+        if (groupId.isPresent) {
+          val groupMembers = SignalDatabase.groups.getGroupMembers(groupId.get(), GroupTable.MemberSet.FULL_MEMBERS_EXCLUDING_SELF)
+          val selectedMessageAuthors = selectedParts.map { it.getMessageRecord().fromRecipient.id }.toSet()
+          val otherUsers = groupMembers.filter { it.id !in selectedMessageAuthors }
+          
+          kotlinx.coroutines.withContext(Dispatchers.Main) {
+            showChatUsersPopup(otherUsers)
+          }
+        }
+      } catch (e: Exception) {
+        Log.e(TAG, "Error getting group members", e)
+      }
+    }
   }
 
   private fun handleViewPaymentDetails(conversationMessage: ConversationMessage) {
@@ -3740,6 +3828,7 @@ class ConversationFragment :
         ConversationReactionOverlay.Action.DOWNLOAD -> handleSaveAttachment(conversationMessage.messageRecord as MmsMessageRecord)
         ConversationReactionOverlay.Action.COPY -> handleCopyMessage(conversationMessage.multiselectCollection.toSet())
         ConversationReactionOverlay.Action.MULTISELECT -> handleEnterMultiselect(conversationMessage)
+        ConversationReactionOverlay.Action.SHOW_CHAT_USERS -> handleShowChatUsers(conversationMessage)
         ConversationReactionOverlay.Action.PAYMENT_DETAILS -> handleViewPaymentDetails(conversationMessage)
         ConversationReactionOverlay.Action.VIEW_INFO -> handleDisplayDetails(conversationMessage)
         ConversationReactionOverlay.Action.DELETE -> handleDeleteMessages(conversationMessage.multiselectCollection.toSet())

@@ -4419,6 +4419,8 @@
     <string name="conversation_selection__menu_resend_message">Resend</string>
     <!-- Button to select a message and enter selection mode; Action item with hyphenation. Translation can use soft hyphen - Unicode U+00AD  -->
     <string name="conversation_selection__menu_multi_select">Select</string>
+    <!-- Button to show chat users who are not authors of selected messages; Action item with hyphenation. Translation can use soft hyphen - Unicode U+00AD  -->
+    <string name="conversation_selection__menu_show_chat_users">Show chat users</string>
     <!-- Button to view a in-chat payment message\'s full payment details; Action item with hyphenation. Translation can use soft hyphen - Unicode U+00AD  -->
     <string name="conversation_selection__menu_payment_details">Payment details</string>
 

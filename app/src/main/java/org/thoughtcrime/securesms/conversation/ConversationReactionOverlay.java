@@ -756,6 +756,8 @@ public final class ConversationReactionOverlay extends FrameLayout {
 
     items.add(new ActionItem(R.drawable.symbol_check_circle_24, getResources().getString(R.string.conversation_selection__menu_multi_select), () -> handleActionItemClicked(Action.MULTISELECT)));
 
+    items.add(new ActionItem(R.drawable.symbol_person_24, getResources().getString(R.string.conversation_selection__menu_show_chat_users), () -> handleActionItemClicked(Action.SHOW_CHAT_USERS)));
+
     if (menuState.shouldShowDetailsAction()) {
       items.add(new ActionItem(R.drawable.symbol_info_24, getResources().getString(R.string.conversation_selection__menu_message_details), () -> handleActionItemClicked(Action.VIEW_INFO)));
     }
@@ -961,5 +963,6 @@ public final class ConversationReactionOverlay extends FrameLayout {
     PAYMENT_DETAILS,
     VIEW_INFO,
     DELETE,
+    SHOW_CHAT_USERS,
   }
 }

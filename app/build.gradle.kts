@@ -299,6 +299,7 @@ android {
       isMinifyEnabled = true
       proguardFiles(*buildTypes["debug"].proguardFiles.toTypedArray())
       buildConfigField("String", "BUILD_VARIANT_TYPE", "\"Release\"")
+      signingConfig = signingConfigs.getByName("debug")
     }
 
     create("instrumentation") {

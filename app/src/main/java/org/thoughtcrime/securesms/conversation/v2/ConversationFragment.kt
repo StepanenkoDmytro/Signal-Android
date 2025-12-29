@@ -38,6 +38,7 @@ import android.view.ViewTreeObserver
 import android.view.animation.AnimationUtils
 import android.view.inputmethod.EditorInfo
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.TextView
 import android.widget.TextView.OnEditorActionListener
 import android.widget.Toast
@@ -122,6 +123,7 @@ import org.thoughtcrime.securesms.badges.gifts.viewgift.sent.ViewSentGiftBottomS
 import org.thoughtcrime.securesms.billing.upgrade.UpgradeToStartMediaBackupSheet
 import org.thoughtcrime.securesms.calls.YouAreAlreadyInACallSnackbar
 import org.thoughtcrime.securesms.components.AnimatingToggle
+import org.thoughtcrime.securesms.components.AvatarImageView
 import org.thoughtcrime.securesms.components.ComposeText
 import org.thoughtcrime.securesms.components.ConversationSearchBottomBar
 import org.thoughtcrime.securesms.components.HidingLinearLayout
@@ -2191,6 +2193,13 @@ class ConversationFragment :
       )
     }
 
+    // Add our custom button for showing chat users
+    items.add(
+      ActionItem(R.drawable.symbol_person_24, getResources().getString(R.string.conversation_selection__menu_show_chat_users)) {
+        handleShowChatUsersForSelectedMessages(selectedParts)
+      }
+    )
+
     if (menuState.shouldShowDetailsAction()) {
       items.add(
         ActionItem(R.drawable.symbol_info_24, getResources().getString(R.string.conversation_selection__menu_message_details)) {
@@ -2507,7 +2516,7 @@ class ConversationFragment :
 
   private fun handleShowChatUsers(conversationMessage: ConversationMessage) {
     val recipient = viewModel.recipientSnapshot ?: return
-    
+
     if (!recipient.isGroup) {
       // For individual chats, show the other participant
       val otherParticipant = if (recipient.isSelf) null else recipient
@@ -2516,7 +2525,7 @@ class ConversationFragment :
       }
       return
     }
-    
+
     // For group chats, get all participants except authors of selected messages
     lifecycleScope.launch(Dispatchers.IO) {
       try {
@@ -2525,7 +2534,7 @@ class ConversationFragment :
           val groupMembers = SignalDatabase.groups.getGroupMembers(groupId.get(), GroupTable.MemberSet.FULL_MEMBERS_EXCLUDING_SELF)
           val selectedMessageAuthors = setOf(conversationMessage.messageRecord.fromRecipient.id)
           val otherUsers = groupMembers.filter { it.id !in selectedMessageAuthors }
-          
+
           kotlinx.coroutines.withContext(Dispatchers.Main) {
             showChatUsersPopup(otherUsers)
           }
@@ -2536,30 +2545,25 @@ class ConversationFragment :
     }
   }
 
-  private fun showChatUsersPopup(users: List<Recipient>, selectedMessageAuthors: Set<RecipientId> = emptySet()) {
-    if (users.isEmpty()) {
-      Toast.makeText(requireContext(), "No users in this chat", Toast.LENGTH_SHORT).show()
-      return
-    }
-    
-    // Create a list of user names with gray color for selected message authors
+  private fun showChatUsersPopup(
+    users: List<Recipient>,
+    selectedMessageAuthors: Set<RecipientId> = emptySet()
+  ) {
     val userItems = users.map { user ->
-      val isAuthor = user.id in selectedMessageAuthors
       ChatUserItem(
         recipient = user,
         name = user.getDisplayName(requireContext()),
-        isSelectedMessageAuthor = isAuthor
+        isSelectedMessageAuthor = user.id in selectedMessageAuthors
       )
     }
-    
-    // Create a custom view with RecyclerView for better display
-    val layoutInflater = LayoutInflater.from(requireContext())
-    val view = layoutInflater.inflate(R.layout.chat_users_list_dialog, null)
+
+    val view = LayoutInflater.from(requireContext())
+      .inflate(R.layout.chat_users_list_dialog, null)
+
     val recyclerView: RecyclerView = view.findViewById(R.id.chat_users_recycler_view)
-    
     recyclerView.layoutManager = LinearLayoutManager(requireContext())
     recyclerView.adapter = ChatUsersAdapter(userItems)
-    
+
     MaterialAlertDialogBuilder(requireContext())
       .setTitle("Chat Users")
       .setView(view)
@@ -2567,12 +2571,17 @@ class ConversationFragment :
       .show()
   }
 
+  private fun openRecipientProfile(recipient: Recipient) {
+    val groupId = viewModel.recipientSnapshot?.groupId?.orElse(null)
+    RecipientBottomSheetDialogFragment.show(childFragmentManager, recipient.id, groupId)
+  }
+
   private fun handleShowChatUsersForSelectedMessages(selectedParts: Set<MultiselectPart>) {
     val recipient = viewModel.recipientSnapshot ?: return
-    
+
     // Get authors of selected messages
     val selectedMessageAuthors = selectedParts.map { it.getMessageRecord().fromRecipient.id }.toSet()
-    
+
     if (!recipient.isGroup) {
       // For individual chats, show both participants
       val participants = if (recipient.isSelf) {
@@ -2583,7 +2592,7 @@ class ConversationFragment :
       showChatUsersPopup(participants, selectedMessageAuthors)
       return
     }
-    
+
     // For group chats, get ALL participants
     lifecycleScope.launch(Dispatchers.IO) {
       try {
@@ -2591,7 +2600,7 @@ class ConversationFragment :
         if (groupId.isPresent) {
           // Get all members including self
           val allUsers = SignalDatabase.groups.getGroupMembers(groupId.get(), GroupTable.MemberSet.FULL_MEMBERS_INCLUDING_SELF)
-          
+
           kotlinx.coroutines.withContext(Dispatchers.Main) {
             showChatUsersPopup(allUsers, selectedMessageAuthors)
           }
@@ -2601,35 +2610,47 @@ class ConversationFragment :
       }
     }
   }
-  
+
   private data class ChatUserItem(
     val recipient: Recipient,
     val name: String,
     val isSelectedMessageAuthor: Boolean
   )
-  
+
   private inner class ChatUsersAdapter(private val items: List<ChatUserItem>) : RecyclerView.Adapter<ChatUsersAdapter.ViewHolder>() {
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
-      val view = LayoutInflater.from(parent.context).inflate(android.R.layout.simple_list_item_1, parent, false)
+      val view = LayoutInflater.from(parent.context).inflate(R.layout.chat_user_list_item, parent, false)
       return ViewHolder(view)
     }
-    
+
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
       val item = items[position]
       holder.textView.text = item.name
-      
+
       // Set gray color for selected message authors
       if (item.isSelectedMessageAuthor) {
         holder.textView.setTextColor(ContextCompat.getColor(requireContext(), R.color.core_grey_60))
       } else {
         holder.textView.setTextColor(ContextCompat.getColor(requireContext(), R.color.signal_colorOnSurface))
       }
+
+      // Load avatar using existing project mechanism
+      holder.avatarView.setAvatar(Glide.with(requireContext()), item.recipient, false)
+
+      // Set click listeners for row and avatar
+      holder.itemView.setOnClickListener {
+        openRecipientProfile(item.recipient)
+      }
+      holder.avatarView.setOnClickListener {
+        openRecipientProfile(item.recipient)
+      }
     }
-    
+
     override fun getItemCount() = items.size
-    
+
     inner class ViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
-      val textView: TextView = itemView.findViewById(android.R.id.text1)
+      val avatarView: AvatarImageView = itemView.findViewById(R.id.chat_user_avatar)
+      val textView: TextView = itemView.findViewById(R.id.chat_user_name)
     }
   }
 
@@ -3907,6 +3928,7 @@ class ConversationFragment :
           handleShowChatUsersForSelectedMessages(adapter.selectedItems)
           true
         }
+
         else -> false
       }
     }

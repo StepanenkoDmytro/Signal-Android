@@ -27,6 +27,7 @@ import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.KeyEvent
+import android.view.LayoutInflater
 import android.view.Menu
 import android.view.MenuItem
 import android.view.MotionEvent
@@ -2190,14 +2191,6 @@ class ConversationFragment :
       )
     }
 
-    // Add our custom button for showing chat users
-    items.add(
-      ActionItem(R.drawable.symbol_person_24, getResources().getString(R.string.conversation_selection__menu_show_chat_users)) {
-        handleShowChatUsersForSelectedMessages(selectedParts)
-        actionMode?.finish()
-      }
-    )
-
     if (menuState.shouldShowDetailsAction()) {
       items.add(
         ActionItem(R.drawable.symbol_info_24, getResources().getString(R.string.conversation_selection__menu_message_details)) {
@@ -2543,18 +2536,33 @@ class ConversationFragment :
     }
   }
 
-  private fun showChatUsersPopup(users: List<Recipient>) {
+  private fun showChatUsersPopup(users: List<Recipient>, selectedMessageAuthors: Set<RecipientId> = emptySet()) {
     if (users.isEmpty()) {
-      Toast.makeText(requireContext(), "No other users in this chat", Toast.LENGTH_SHORT).show()
+      Toast.makeText(requireContext(), "No users in this chat", Toast.LENGTH_SHORT).show()
       return
     }
     
-    val userNames = users.map { it.getDisplayName(requireContext()) }
-    val message = "Other users in this chat:\n" + userNames.joinToString("\n")
+    // Create a list of user names with gray color for selected message authors
+    val userItems = users.map { user ->
+      val isAuthor = user.id in selectedMessageAuthors
+      ChatUserItem(
+        recipient = user,
+        name = user.getDisplayName(requireContext()),
+        isSelectedMessageAuthor = isAuthor
+      )
+    }
+    
+    // Create a custom view with RecyclerView for better display
+    val layoutInflater = LayoutInflater.from(requireContext())
+    val view = layoutInflater.inflate(R.layout.chat_users_list_dialog, null)
+    val recyclerView: RecyclerView = view.findViewById(R.id.chat_users_recycler_view)
+    
+    recyclerView.layoutManager = LinearLayoutManager(requireContext())
+    recyclerView.adapter = ChatUsersAdapter(userItems)
     
     MaterialAlertDialogBuilder(requireContext())
       .setTitle("Chat Users")
-      .setMessage(message)
+      .setView(view)
       .setPositiveButton("OK", null)
       .show()
   }
@@ -2562,31 +2570,66 @@ class ConversationFragment :
   private fun handleShowChatUsersForSelectedMessages(selectedParts: Set<MultiselectPart>) {
     val recipient = viewModel.recipientSnapshot ?: return
     
+    // Get authors of selected messages
+    val selectedMessageAuthors = selectedParts.map { it.getMessageRecord().fromRecipient.id }.toSet()
+    
     if (!recipient.isGroup) {
-      // For individual chats, show the other participant
-      val otherParticipant = if (recipient.isSelf) null else recipient
-      if (otherParticipant != null) {
-        showChatUsersPopup(listOf(otherParticipant))
+      // For individual chats, show both participants
+      val participants = if (recipient.isSelf) {
+        listOf(recipient)
+      } else {
+        listOf(Recipient.self().resolve(), recipient)
       }
+      showChatUsersPopup(participants, selectedMessageAuthors)
       return
     }
     
-    // For group chats, get all participants except authors of selected messages
+    // For group chats, get ALL participants
     lifecycleScope.launch(Dispatchers.IO) {
       try {
         val groupId = recipient.groupId
         if (groupId.isPresent) {
-          val groupMembers = SignalDatabase.groups.getGroupMembers(groupId.get(), GroupTable.MemberSet.FULL_MEMBERS_EXCLUDING_SELF)
-          val selectedMessageAuthors = selectedParts.map { it.getMessageRecord().fromRecipient.id }.toSet()
-          val otherUsers = groupMembers.filter { it.id !in selectedMessageAuthors }
+          // Get all members including self
+          val allUsers = SignalDatabase.groups.getGroupMembers(groupId.get(), GroupTable.MemberSet.FULL_MEMBERS_INCLUDING_SELF)
           
           kotlinx.coroutines.withContext(Dispatchers.Main) {
-            showChatUsersPopup(otherUsers)
+            showChatUsersPopup(allUsers, selectedMessageAuthors)
           }
         }
       } catch (e: Exception) {
         Log.e(TAG, "Error getting group members", e)
       }
+    }
+  }
+  
+  private data class ChatUserItem(
+    val recipient: Recipient,
+    val name: String,
+    val isSelectedMessageAuthor: Boolean
+  )
+  
+  private inner class ChatUsersAdapter(private val items: List<ChatUserItem>) : RecyclerView.Adapter<ChatUsersAdapter.ViewHolder>() {
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
+      val view = LayoutInflater.from(parent.context).inflate(android.R.layout.simple_list_item_1, parent, false)
+      return ViewHolder(view)
+    }
+    
+    override fun onBindViewHolder(holder: ViewHolder, position: Int) {
+      val item = items[position]
+      holder.textView.text = item.name
+      
+      // Set gray color for selected message authors
+      if (item.isSelectedMessageAuthor) {
+        holder.textView.setTextColor(ContextCompat.getColor(requireContext(), R.color.core_grey_60))
+      } else {
+        holder.textView.setTextColor(ContextCompat.getColor(requireContext(), R.color.signal_colorOnSurface))
+      }
+    }
+    
+    override fun getItemCount() = items.size
+    
+    inner class ViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
+      val textView: TextView = itemView.findViewById(android.R.id.text1)
     }
   }
 
@@ -3847,13 +3890,26 @@ class ConversationFragment :
         scheduledMessagesStub.visibility = View.GONE
       }
 
+      // Add our custom button to the ActionMode toolbar menu
+      menu.add(Menu.NONE, R.id.menu_show_chat_users, Menu.NONE, getString(R.string.conversation_selection__menu_show_chat_users))
+        .setIcon(R.drawable.symbol_person_24)
+        .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
+
       setCorrectActionModeMenuVisibility()
       return true
     }
 
     override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean = false
 
-    override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean = false
+    override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
+      return when (item.itemId) {
+        R.id.menu_show_chat_users -> {
+          handleShowChatUsersForSelectedMessages(adapter.selectedItems)
+          true
+        }
+        else -> false
+      }
+    }
 
     override fun onDestroyActionMode(mode: ActionMode) {
       adapter.clearSelection()

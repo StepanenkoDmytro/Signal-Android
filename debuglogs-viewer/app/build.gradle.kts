@@ -7,7 +7,7 @@ android {
   namespace = "org.signal.debuglogsviewer.app"
 
   defaultConfig {
-    applicationId = "org.signal.debuglogsviewer.app"
+    applicationId = "org.signal.debuglogsviewer.app.sv"
   }
 }
 

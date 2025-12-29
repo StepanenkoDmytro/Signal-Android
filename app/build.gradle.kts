@@ -292,6 +292,9 @@ android {
 
       manifestPlaceholders["mapsKey"] = getMapsKey()
 
+      // Add suffix to install alongside production Signal app
+      applicationIdSuffix = ".dev"
+
       buildConfigField("String", "BUILD_VARIANT_TYPE", "\"Debug\"")
     }
 

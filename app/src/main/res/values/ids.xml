@@ -33,4 +33,6 @@
     <item name="edittext_monospace" type="id" />
     <item name="edittext_spoiler" type="id" />
     <item name="edittext_clear_formatting" type="id" />
+
+    <item name="menu_show_chat_users" type="id" />
 </resources>
